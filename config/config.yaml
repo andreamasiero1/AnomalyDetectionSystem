@@ -27,7 +27,7 @@ split:
 
 evaluation:
   # Quantile sui soli dati nominali di validation per fissare la soglia di allarme
-  threshold_quantile: 0.99
+  threshold_quantile: 0.90
 
 models:
   isolation_forest:
