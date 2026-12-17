@@ -1,0 +1,49 @@
+# Configurazione generale del progetto AnomalyDetectionSystem
+
+seed: 42
+
+paths:
+  fusion_data: "data/Fusion_Data.csv"
+  dataset_2_dir: "dataset-2"
+  results_dir: "results"
+
+data:
+  label_col: "labels"
+  timestamp_col: "timestamp"
+  label_names:
+    0: "stato normale"
+    1: "anomalia GPS"
+    2: "anomalia accelerometro"
+    3: "anomalia motore (engine)"
+    4: "anomalia radiocomando (RC)"
+
+split:
+  # Quota dei campioni nominali (label == 0) usata per il training
+  train_nominal_ratio: 0.70
+  # Dei nominali rimanenti, metà va in validation e metà in test
+  val_nominal_share_of_rest: 0.50
+  # Delle anomalie (labels 1..4), metà va in validation e metà in test
+  val_anomaly_ratio: 0.50
+
+evaluation:
+  # Quantile sui soli dati nominali di validation per fissare la soglia di allarme
+  threshold_quantile: 0.99
+
+models:
+  isolation_forest:
+    n_estimators: 200
+    max_samples: 256
+    max_features: 1.0
+  ocsvm:
+    kernel: "rbf"
+    nu: 0.05
+    gamma: "scale"
+  lof:
+    n_neighbors: 20
+    p: 2
+  autoencoder_mlp:
+    hidden_layer_sizes: [12, 6, 12]
+    activation: "tanh"
+    alpha: 0.01
+    batch_size: 256
+    max_iter: 300

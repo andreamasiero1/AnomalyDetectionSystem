@@ -1,0 +1,16 @@
+# Ambiente virtuale (si ricrea con requirements.txt)
+venv/
+.venv/
+
+# Cache Python e Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# File di sistema / editor
+.DS_Store
+.vscode/
+.github/modernize/
+
+# Dataset secondario: non ancora usato dal codice
+dataset-2/
