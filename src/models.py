@@ -2,6 +2,7 @@
 from sklearn.ensemble import IsolationForest
 from sklearn.pipeline import Pipeline
 from src.preprocessing import make_scaler
+from sklearn.svm import OneClassSVM
 
 def make_isolation_forest(params, seed):
     """Crea la catena scaler + Isolation Forest, non ancora addestrata."""
