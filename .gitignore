@@ -14,3 +14,6 @@ __pycache__/
 
 # Dataset secondario: non ancora usato dal codice
 dataset-2/
+
+# Relazione: file LaTeX, PDF e immagini generate
+relazione/
