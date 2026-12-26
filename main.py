@@ -1,38 +1,95 @@
-import numpy as np
+"""Pipeline di Anomaly Detection: addestra i modelli, li misura sul test e salva i grafici."""
 import pandas as pd
 
-# Meaning of the values in the 'labels' column
-label_names = {
-    0: 'stato normale',
-    1: 'anomalia GPS',
-    2: 'anomalia accelerometro',
-    3: 'anomalia motore (engine)',
-    4: 'anomalia radiocomando (RC)',
-}
+from src.models import anomaly_scores, make_isolation_forest, make_one_class_svm, make_lof
+from src.evaluation import (
+    choose_threshold, compute_metrics, alarm_rate_by_class,
+    plot_confusion_matrix, plot_scores_by_class, plot_roc_pr,
+)
+from src.utils import load_config, ensure_dir
+from src.data_loader import load_dataset, load_dataset_2
+from src.preprocessing import split_data_temporal
 
-LABEL_COL = 'labels'
 
-data = pd.read_csv('data/Fusion_Data.csv')
-data.columns = data.columns.str.strip()  # Remove leading/trailing whitespace from column names
 
-# Features = all sensor columns (exclude timestamp and the label)
-selected_features = [c for c in data.columns if c not in ('timestamp', LABEL_COL)]
-data = data[selected_features + [LABEL_COL]]
+def run_model(sigla, nome, modello, d, cfg, cartella):
+    """Addestra un modello, lo misura sul test, salva i 3 grafici e restituisce una riga di risultati."""
+    q = cfg["evaluation"]["threshold_quantile"]
 
-before = len(data)
-data[selected_features] = data[selected_features].apply(pd.to_numeric, errors='coerce')  # Convert features to numeric
-data[selected_features] = data[selected_features].replace([np.inf, -np.inf], np.nan)  # Replace infinite values with NaN
-data = data.dropna()  # Drop rows with missing values
-print(f"Removed {before - len(data)} rows with missing or invalid values.")
+    # 1. addestra sul train (solo voli normali)
+    modello.fit(d["X_train"])
 
-before_dup = len(data)
-data = data.drop_duplicates(subset=selected_features, keep=False)  # Drop duplicate rows based on features
-print(f"Removed {before_dup - len(data)} duplicate rows.")
+    # 2. soglia scelta sulla validation
+    soglia = choose_threshold(anomaly_scores(modello, d["X_val"]), d["y_val"], q)
 
-print(data[LABEL_COL].map(label_names).value_counts())
-print(data.head())
+    # 3. score e metriche sul test
+    scores = anomaly_scores(modello, d["X_test"])
+    y_test = d["y_test_multi"]
+    metriche = compute_metrics(scores, y_test, soglia)
+    allarmi = alarm_rate_by_class(scores, y_test, soglia)
 
-from sklearn.svm import OneClassSVM
-from sklearn.inspection import DecisionBoundaryDisplay
+    # 4. grafici
+    base = f"{cartella}/{sigla}"
+    titolo = f"{nome} - test (quantile {q})"
+    plot_confusion_matrix(metriche["confusion_matrix"], ["normale", "anomalia"], f"{base}_confusion_test.png", titolo)
+    plot_scores_by_class(scores, y_test, cfg["data"]["label_names"], soglia,
+                         f"{base}_scores_test.png", titolo, log_scale=(sigla == "lof"))
+    plot_roc_pr(scores, y_test, soglia, f"{base}_roc_pr_test.png", titolo)
 
-import matplotlib.pyplot as plt
+    # 5. una riga della tabella finale
+    return {
+        "modello": nome,
+        "soglia": soglia,
+        "falsi_allarmi": allarmi[0],
+        "precision": metriche["precision"],
+        "recall": metriche["recall"],
+        "f1": metriche["f1"],
+        "roc_auc": metriche["roc_auc"],
+        "pr_auc": metriche["pr_auc"],
+        "recall_gps": allarmi[1],
+        "recall_acc": allarmi[2],
+        "recall_motore": allarmi[3],
+        "recall_rc": allarmi[4],
+    }
+
+
+def run_dataset(X, y_multi, params, cartella, cfg):
+    """Divide i dati, esegue run_model su ogni modello e salva la tabella dei risultati."""
+    # 1. split temporale e cartella dei risultati
+    d = split_data_temporal(X, y_multi, cfg["split"])
+    cartella = ensure_dir(cartella)
+
+    # 2. i tre modelli: sigla -> (nome, modello)
+    modelli = {
+        "if": ("Isolation Forest", make_isolation_forest(params["isolation_forest"], cfg["seed"])),
+        "ocsvm": ("OneClassSVM", make_one_class_svm(params["ocsvm"])),
+        "lof": ("LOF", make_lof(params["lof"])),
+    }
+
+    # 3. una riga di risultati per ogni modello
+    righe = []
+    for sigla, (nome, modello) in modelli.items():
+        righe.append(run_model(sigla, nome, modello, d, cfg, cartella))
+
+    # 4. tabella finale
+    tabella = pd.DataFrame(righe)
+    tabella.to_csv(f"{cartella}/summary.csv", index=False)
+    print(tabella.round(3).to_string(index=False))
+
+
+def main():
+    """Esegue la stessa analisi su Fusion_Data e su dataset-2."""
+    cfg = load_config()
+    results_dir = cfg["paths"]["results_dir"]
+
+    # dataset 1: il file già fuso fornito dal professore
+    X, y_multi, _ = load_dataset(cfg["paths"]["fusion_data"])
+    run_dataset(X, y_multi, cfg["models"], f"{results_dir}/temporale", cfg)
+
+    # dataset 2: i sensori separati, uniti in base al tempo
+    X, y_multi, _ = load_dataset_2(cfg["paths"]["dataset_2_dir"])
+    run_dataset(X, y_multi, cfg["models_dataset_2"], f"{results_dir}/dataset2", cfg)
+
+
+if __name__ == "__main__":
+    main()

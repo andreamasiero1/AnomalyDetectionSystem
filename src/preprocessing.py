@@ -34,6 +34,45 @@ def split_data(X, y_multi, split_cfg, seed):
         "y_test_multi": y_multi.loc[idx_test],
     }
 
+def split_data_temporal(X, y_multi, split_cfg):
+    """Divide i dati in train (solo normali), validation e test tagliando ogni blocco in ordine di tempo."""
+    y_bin = make_binary_labels(y_multi)
+    # un blocco nuovo inizia quando la label è diversa da quella della riga prima
+    blocchi = (y_multi != y_multi.shift()).cumsum()
+
+    train_list = []
+    val_list = []
+    test_list = []
+    for blocco in blocchi.unique():
+        idx = X.index[blocchi == blocco]
+        if y_multi.loc[idx[0]] == 0:
+            # blocco normale: train | validation | test
+            train_size = int(len(idx) * split_cfg["train_nominal_ratio"])
+            train_list.append(idx[:train_size])
+            idx_rest = idx[train_size:]
+            val_size = int(len(idx_rest) * split_cfg["val_nominal_share_of_rest"])
+            val_list.append(idx_rest[:val_size])
+            test_list.append(idx_rest[val_size:])
+        else:
+            # blocco di guasto: validation | test, mai nel train
+            val_size = int(len(idx) * split_cfg["val_anomaly_ratio"])
+            val_list.append(idx[:val_size])
+            test_list.append(idx[val_size:])
+
+    idx_train = np.concatenate(train_list)
+    idx_val = np.concatenate(val_list)
+    idx_test = np.concatenate(test_list)
+
+    return {
+        "X_train": X.loc[idx_train],
+        "X_val": X.loc[idx_val],
+        "y_val": y_bin.loc[idx_val],
+        "y_val_multi": y_multi.loc[idx_val],
+        "X_test": X.loc[idx_test],
+        "y_test": y_bin.loc[idx_test],
+        "y_test_multi": y_multi.loc[idx_test],
+    }
+
 def make_scaler():
     """Crea uno scaler basato sui dati di training."""
     return StandardScaler()

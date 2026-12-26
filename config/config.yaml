@@ -31,15 +31,15 @@ evaluation:
 
 models:
   isolation_forest:
-    n_estimators: 200
-    max_samples: 256
+    n_estimators: 100
+    max_samples: 2048
     max_features: 1.0
   ocsvm:
     kernel: "rbf" 
-    nu: 0.05
-    gamma: "scale"
+    nu: 0.1
+    gamma: 0.03
   lof:
-    n_neighbors: 20
+    n_neighbors: 4000
     p: 2
   autoencoder_mlp:
     hidden_layer_sizes: [12, 6, 12]
@@ -47,3 +47,16 @@ models:
     alpha: 0.01
     batch_size: 256
     max_iter: 300
+
+models_dataset_2:
+  isolation_forest:
+    n_estimators: 200
+    max_samples: 512
+    max_features: 1.0
+  ocsvm:
+    kernel: "rbf"
+    nu: 0.1
+    gamma: 1
+  lof:
+    n_neighbors: 3
+    p: 2

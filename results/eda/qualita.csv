@@ -1,0 +1,5 @@
+file,righe,in_ordine,tempi_ripetuti,mancanti,blocchi_label
+Fusion_Data,12253,True,4084,0,8
+ATT,4900,True,0,0,8
+MAG,4900,True,0,0,8
+IMU,21597,False,9171,0,7833
