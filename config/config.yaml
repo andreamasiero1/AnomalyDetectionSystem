@@ -42,11 +42,11 @@ models:
     n_neighbors: 4000
     p: 2
   autoencoder_mlp:
-    hidden_layer_sizes: [12, 6, 12]
+    hidden_layer_sizes: [32, 8, 32]
     activation: "tanh"
     alpha: 0.01
     batch_size: 256
-    max_iter: 300
+    max_iter: 1000
 
 models_dataset_2:
   isolation_forest:
@@ -60,3 +60,9 @@ models_dataset_2:
   lof:
     n_neighbors: 3
     p: 2
+  autoencoder_mlp:
+    hidden_layer_sizes: [32, 8, 32]
+    activation: "tanh"
+    alpha: 0.01
+    batch_size: 256
+    max_iter: 1000

@@ -9,6 +9,7 @@ from sklearn.model_selection import PredefinedSplit
 from sklearn.metrics import roc_auc_score
 import numpy as np
 from sklearn.model_selection import GridSearchCV
+from sklearn.neural_network import MLPRegressor
 
 def make_isolation_forest(params, seed):
     """Crea la catena scaler + Isolation Forest, non ancora addestrata."""
@@ -21,7 +22,7 @@ def make_one_class_svm(params):
     """Crea la catena scaler + One-Class SVM, non ancora addestrata."""
     return Pipeline([
         ("scaler", make_scaler()),
-        #parametro seed non viene usato perche OneClassSVM non ha random_state
+        # OneClassSVM non usa il seed
         ("model", OneClassSVM(**params)),
     ])
 
@@ -38,18 +39,17 @@ def anomaly_scores(model, X):
 
 def tune_model(model, param_grid, x_train, x_val, y_val):
     """Cerca gli iperparametri migliori: addestra sul train, misura la ROC-AUC sulla validation."""
-    # 1. un'unica tabella: prima il train, poi la validation
+    # unisce train e validation
     X_search = pd.concat([x_train, x_val], ignore_index=True)
-    # 2. una label per ogni riga: il train è tutto normale (0)
+    # il train è tutto normale (0)
     y_search = np.concatenate([np.zeros(len(x_train), dtype=int), y_val])
-    # 3. -1 = riga di train (solo per addestrare), 0 = riga di validation (per misurare)
+    # -1 = train, 0 = validation
     test_fold = np.concatenate([np.full(len(x_train), -1), np.zeros(len(x_val), dtype=int)])
     cv = PredefinedSplit(test_fold)
-    # 4. prova ogni combinazione della griglia; refit=False: il modello finale
-    #    si riaddestra a parte solo sul train, mai sui guasti della validation
+    # prova tutte le combinazioni, senza riaddestrare sulla validation
     ricerca = GridSearchCV(model, param_grid, scoring=roc_auc_scorer, cv=cv, refit=False)
     ricerca.fit(X_search, y_search)
-    # 5. impostazione migliore + tabella con tutti i punteggi
+    # tabella con tutti i punteggi
     risultati = pd.DataFrame({
         "params": ricerca.cv_results_["params"],
         "roc_auc": ricerca.cv_results_["mean_test_score"],
@@ -60,3 +60,20 @@ def tune_model(model, param_grid, x_train, x_val, y_val):
 def roc_auc_scorer(estimator, X, y):
     """Metrica per GridSearchCV: ROC-AUC calcolata sugli score di anomalia."""
     return roc_auc_score(y, anomaly_scores(estimator, X))
+
+class Autoencoder(MLPRegressor):
+    """Autoencoder per Anomaly Detection, basato su MLPRegressor di sklearn."""
+    def fit(self, X, y=None):
+        """Addestra l'autoencoder a ricostruire X da X."""
+        return super().fit(X, X)
+    def score_samples(self, X):
+        """Restituisce uno score per riga: più alto = più normale."""
+        ricostruzione = self.predict(X)
+        mse = np.mean((X - ricostruzione) ** 2, axis=1)
+        return -mse
+def make_autoencoder(params, seed):
+    """Crea la catena scaler + Autoencoder, non ancora addestrata."""
+    return Pipeline([
+        ("scaler", make_scaler()),
+        ("model", Autoencoder(**params, random_state=seed)),
+    ])

@@ -11,7 +11,7 @@ Appunti per ripassare i concetti usati finora (split casuale e temporale, modell
 3. [Lo split: train, validation, test](#3-lo-split-train-validation-test)
 4. [Lo scaling](#4-lo-scaling)
 5. [Lo score di anomalia](#5-lo-score-di-anomalia)
-6. [I tre modelli](#6-i-tre-modelli)
+6. [I modelli](#6-i-modelli)
 7. [La soglia e il quantile](#7-la-soglia-e-il-quantile)
 8. [Le metriche](#8-le-metriche)
 9. [Le curve ROC e PR](#9-le-curve-roc-e-pr)
@@ -180,13 +180,16 @@ Ogni modello ha la **sua scala** (Isolation Forest ~0.4–0.7, OneClassSVM negat
 
 ---
 
-## 6. I tre modelli
+## 6. I modelli
 
 | Modello | Domanda che si fa | Visione |
 |---|---|---|
 | **Isolation Forest** | "quante domande servono per isolarti?" | globale |
 | **OneClassSVM** | "sei fuori dal recinto dei voli normali?" | globale |
 | **LOF** | "sei più solo dei tuoi vicini?" | **locale** |
+| **Autoencoder** | "riesco a ricopiarti bene?" | globale |
+
+I primi tre sono quelli del Lab 02. L'autoencoder è una **rete neurale**, la parte facoltativa della consegna.
 
 ### Isolation Forest
 
@@ -229,7 +232,34 @@ Confronta la **densità** di una riga con quella dei suoi vicini.
 - `n_neighbors`: quanti vicini guardare.
 - `novelty=True`: **obbligatorio** per dare score a dati nuovi (validation, test).
 
-📁 `src/models.py` → `make_isolation_forest`, `make_one_class_svm`, `make_lof`
+### Autoencoder
+
+Impara a **ricopiare** le 17 misure facendole passare per una strettoia:
+
+```
+ingresso    strato 1    strato 2    strato 3    uscita
+   17   ──►    32   ──►     8   ──►    32   ──►   17
+ misure     combina     STRETTOIA   ricostruisce  copia
+```
+
+- Un **neurone** moltiplica i numeri che riceve per dei pesi, li somma e passa avanti il risultato. Addestrare la rete vuol dire trovare i pesi.
+- Uno **strato** è un gruppo di neuroni che lavorano insieme. `[32, 8, 32]` sono i tre strati in mezzo; ingresso e uscita sono sempre 17.
+- In 8 numeri non entra tutto, quindi la rete deve imparare le **regole** del volo normale. Su un dato che non le segue, la copia viene male.
+
+```
+score = errore di ricostruzione = media di (originale − copia)²
+
+copia buona  ──► score basso ──► normale
+copia brutta ──► score alto  ──► anomalia
+```
+
+**Nel codice:** la classe `Autoencoder` eredita da `MLPRegressor` e cambia due cose. `fit` usa `X` anche come risposta giusta, e `score_samples` restituisce l'errore con il **meno**, come gli altri modelli di scikit-learn.
+
+- `hidden_layer_sizes`: la forma della rete.
+- `alpha`: quanto la rete è frenata (più alto = regole più semplici).
+- `random_state`: la rete parte da pesi **casuali**, quindi serve il seed per ottenere sempre lo stesso risultato.
+
+📁 `src/models.py` → `make_isolation_forest`, `make_one_class_svm`, `make_lof`, `Autoencoder`, `make_autoencoder`
 
 ---
 
@@ -482,6 +512,17 @@ Usando le impostazioni "casuali" sullo split temporale, LOF scende a 0.809 e One
 
 > **La lezione principale:** lo split casuale premiava le impostazioni che imparano **a memoria**.
 
+### La ricerca dell'autoencoder: il seed conta
+
+Solo split temporale. Poiché la rete parte da pesi casuali, ogni combinazione è stata provata con **tre seed** e si è scelta la **media** migliore:
+
+| Dataset | Scelta | Media | Min – max |
+|---|---|---|---|
+| Fusion_Data | `[32, 8, 32]`, `alpha=0.01` | 0.877 | 0.870 – 0.889 |
+| dataset-2 | `[32, 8, 32]`, `alpha=0.01` | 0.852 | 0.839 – 0.859 |
+
+**Perché non basta un seed:** su Fusion_Data la rete `[8]` con `alpha=1` va da 0.823 a 0.883 cambiando **solo** il seed. Con una prova sola poteva sembrare la migliore per fortuna.
+
 📁 `src/models.py` → `tune_model`, `roc_auc_scorer` · `config/config.yaml` → `models`
 
 ---
@@ -504,22 +545,22 @@ Test set di `Fusion_Data.csv`, quantile 0.90. Ogni modello usa gli iperparametri
 
 ### Split temporale (quelli da considerare)
 
-| | Isolation Forest | OneClassSVM | LOF |
-|---|---|---|---|
-| Falsi allarmi | 24,8% | 17,9% | 23,0% |
-| ROC-AUC | 0.771 | 0.792 | 0.803 |
-| PR-AUC | 0.853 | 0.901 | 0.892 |
-| F1 | 0.908 | 0.913 | 0.906 |
-| GPS | 100% | 100% | 100% |
-| Accelerometro | 99,8% | 96,5% | 97,5% |
-| Motore | 100% | 100% | 100% |
-| RC | 0% | 0% | 0% |
+| | Isolation Forest | OneClassSVM | LOF | Autoencoder |
+|---|---|---|---|---|
+| Falsi allarmi | 24,8% | 17,9% | 23,0% | 24,6% |
+| ROC-AUC | 0.771 | 0.792 | 0.803 | 0.775 |
+| PR-AUC | 0.853 | 0.901 | 0.892 | 0.856 |
+| F1 | 0.908 | 0.913 | 0.906 | 0.673 |
+| GPS | 100% | 100% | 100% | **4,9%** |
+| Accelerometro | 99,8% | 96,5% | 97,5% | 97,1% |
+| Motore | 100% | 100% | 100% | 85,1% |
+| RC | 0% | 0% | 0% | 0% |
 
 **Cosa ci dicono:**
-- GPS, accelerometro e motore si trovano quasi sempre, con tutti i modelli.
+- I tre modelli del laboratorio trovano quasi sempre GPS, accelerometro e motore, e sono **molto vicini** tra loro: non c'è un vincitore netto.
+- L'**autoencoder** perde quasi tutti i guasti GPS alla soglia scelta, e l'F1 scende a 0.673. La ROC-AUC resta simile agli altri perché non dipende da quella soglia.
 - L'RC **non lo trova nessuno**. Il motivo è nella [sezione 13](#13-il-difetto-nei-dati).
 - I falsi allarmi sono circa il **doppio** del 10% previsto: la soglia è stimata sulla validation, su dati nuovi non è garantita.
-- I tre modelli sono **molto vicini**: da questi numeri non si può indicare un vincitore netto.
 
 ### Perché lo split casuale sembrava migliore
 
@@ -641,22 +682,29 @@ Stesso metodo di `Fusion_Data.csv`: split temporale, iperparametri e soglia (qua
 | Isolation Forest | `n_estimators=200`, `max_samples=512` | 0.887 |
 | OneClassSVM | `nu=0.1`, `gamma=1` | 0.859 |
 | LOF | `n_neighbors=3` | 0.865 |
+| Autoencoder | `[32, 8, 32]`, `alpha=0.01` | 0.852 (media di 3 seed) |
 
 - **OneClassSVM:** conta `gamma`; con `gamma=1`, cambiare `nu` non sposta quasi nulla.
 - **LOF:** scelta **poco stabile**. I punteggi vanno su e giù (3 vicini: 0.865, 100: 0.751, 1.200: 0.850).
 
 ### Risultati sul test
 
-| | Isolation Forest | OneClassSVM | LOF |
-|---|---|---|---|
-| Falsi allarmi | 30,0% | 31,1% | 29,7% |
-| ROC-AUC | 0.617 | 0.606 | 0.596 |
-| PR-AUC (caso = 0.77) | 0.819 | 0.824 | 0.817 |
-| F1 | 0.633 | 0.662 | 0.441 |
-| GPS | 100% | 70,7% | 43,4% |
-| Accelerometro | 100% | 97,4% | 72,3% |
-| Motore | 2,9% | 61,0% | 8,7% |
-| RC | 0% | 0,5% | 0,5% |
+| | Isolation Forest | OneClassSVM | LOF | Autoencoder |
+|---|---|---|---|---|
+| Falsi allarmi | 30,0% | 31,1% | 29,7% | 37,9% |
+| ROC-AUC | 0.617 | 0.606 | 0.596 | 0.559 |
+| PR-AUC (caso = 0.77) | 0.819 | 0.824 | 0.817 | 0.818 |
+| F1 | 0.633 | 0.662 | 0.441 | 0.725 |
+| GPS | 100% | 70,7% | 43,4% | 100% |
+| Accelerometro | 100% | 97,4% | 72,3% | 100% |
+| Motore | 2,9% | 61,0% | 8,7% | 67,6% |
+| RC | 0% | 0,5% | 0,5% | 0,5% |
+
+**L'autoencoder ha l'F1 più alto e la ROC-AUC più bassa.** Non è una contraddizione:
+- l'**F1** guarda **una sola** soglia: il modello suona spesso, quindi trova più guasti, ma dà anche più falsi allarmi (37,9%);
+- la **ROC-AUC** guarda **tutte** le soglie, e 0.559 è poco sopra il caso (0.5).
+
+Quindi il modello più complesso **non dà un vantaggio chiaro** su quelli più semplici.
 
 ![Score per tipo, dataset-2](../results/dataset2/if_scores_test.png)
 
@@ -685,16 +733,16 @@ RC       446 s          468 s          484 s              521 s
 - **RC:** nel test il drone è quasi orizzontale o fermo, come in un momento tranquillo.
 - **GPS:** all'inizio il volo cambia poco, poi l'inclinazione sale a circa 30° e il guasto diventa evidente.
 
-> **La lezione principale:** i modelli riconoscono un **comportamento** insolito, non il guasto in sé. Se un drone guasto sta fermo, questi sensori non lo distinguono da uno normale.
+> **La lezione principale:** i modelli riconoscono un **comportamento** insolito, non il guasto in sé. Se un drone guasto sta fermo, da questi sensori è difficile distinguerlo da uno normale: Isolation Forest e LOF lo perdono quasi sempre, OneClassSVM e l'autoencoder lo trovano solo in parte.
 
 ### Da dove vengono i falsi allarmi
 
-L'accelerometro si blocca a **229 s**, ma la label "accelerometro" inizia a **241 s**. Le 110 righe normali del test in quell'intervallo hanno il sensore già bloccato, e spiegano quasi tutti i falsi allarmi:
+L'accelerometro si blocca a **229 s**, ma la label "accelerometro" inizia a **241 s**. Le 110 righe normali del test in quell'intervallo hanno il sensore già bloccato, e spiegano la maggior parte dei falsi allarmi:
 
-| | Isolation Forest | OneClassSVM | LOF |
-|---|---|---|---|
-| Falsi allarmi | 110 | 114 | 109 |
-| di cui con il sensore bloccato | **110** | **110** | **100** |
+| | Isolation Forest | OneClassSVM | LOF | Autoencoder |
+|---|---|---|---|---|
+| Falsi allarmi | 110 | 114 | 109 | 139 |
+| di cui con il sensore bloccato | **110** | **110** | **100** | **110** |
 
 Sono probabilmente **allarmi giusti con la label in ritardo**: il modello nota il problema circa 12 secondi prima dell'etichetta.
 
@@ -706,10 +754,10 @@ Split temporale, test:
 |---|---|---|
 | Unione dei sensori | IMU abbinata **per posizione** | **per orario** |
 | Righe | 12.253 | 4.900 |
-| ROC-AUC (min–max dei tre modelli) | 0.771 – 0.803 | 0.596 – 0.617 |
-| F1 (min–max) | 0.906 – 0.913 | 0.441 – 0.662 |
-| Falsi allarmi (min–max) | 17,9% – 24,8% | 29,7% – 31,1% |
-| Motore | 100% per tutti | 3% – 61% |
+| ROC-AUC (min–max dei quattro modelli) | 0.771 – 0.803 | 0.559 – 0.617 |
+| F1 (min–max) | 0.673 – 0.913 | 0.441 – 0.725 |
+| Falsi allarmi (min–max) | 17,9% – 24,8% | 29,7% – 37,9% |
+| Motore | 85% – 100% | 3% – 68% |
 | RC | 0% | 0% – 0,5% |
 
 **I numeri più alti di `Fusion_Data.csv` non dimostrano che sia migliore.** Lì una riga può unire l'assetto di un istante e l'IMU di un altro, fino a 81 secondi di distanza ([sezione 13](#13-il-difetto-nei-dati)). In `dataset-2` ogni riga descrive un solo istante: il risultato è più basso, ma più **affidabile**.
@@ -720,6 +768,7 @@ In entrambi i casi il guasto RC non viene trovato e l'accelerometro bloccato gen
 
 - C'è **un solo blocco per ogni guasto**, da un solo volo: i risultati potrebbero cambiare su voli diversi.
 - Ogni riga è valutata **da sola**: il modello non sa cosa è successo prima. Usare finestre di tempo potrebbe aiutare a riconoscere un drone fermo *dopo* una caduta.
+- L'autoencoder è stato misurato sul test con **un solo seed** (42): con un altro i numeri potrebbero spostarsi.
 - Gli iperparametri **non sono stati cambiati** dopo aver visto il test.
 
 📁 `main.py` → `run_dataset` · `config/config.yaml` → `models_dataset_2` · risultati in `results/dataset2/`
@@ -752,6 +801,9 @@ In entrambi i casi il guasto RC non viene trovato e l'accelerometro bloccato gen
 | **Griglia** | l'elenco dei valori da provare per ogni iperparametro |
 | **GridSearchCV** | prova tutte le combinazioni della griglia e dà un punteggio a ciascuna |
 | **PredefinedSplit** | divisione train / validation decisa da noi, non a caso |
+| **Autoencoder** | rete che impara a ricopiare i dati normali; l'errore della copia è lo score |
+| **Strato / neurone** | gruppo di neuroni che lavorano insieme / unità che fa una somma pesata |
+| **Seed** | numero che fissa il caso, per ottenere sempre lo stesso risultato |
 | **LLM** | modello linguistico di grandi dimensioni, qui usato per controllare i dati |
 | **LineNo** | posizione di una riga nel log originale del drone |
 | **refit** | riaddestrare il migliore su tutti i dati: da disattivare (`refit=False`) |
